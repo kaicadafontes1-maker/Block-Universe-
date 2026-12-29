@@ -1,0 +1,1 @@
+{"name":"servidor-scripts","version":"1.0.0","private":true,"scripts":{"start":"node --no-node-snapshot server.js"},"engines":{"node":"22.x"},"dependencies":{"isolated-vm":"^5.0.3","ws":"^8.18.0"}}
