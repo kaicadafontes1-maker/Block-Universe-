@@ -1,7 +1,8 @@
 const http=require('http'),fs=require('fs'),ivm=require('isolated-vm'),{WebSocketServer}=require('ws');
 const URL_=process.env.SUPABASE_URL||'https://tbhypkwbosoxjmnvyznq.supabase.co',KEY=process.env.SUPABASE_KEY||'sb_publishable_xAI5YNrBpTu_aZG9yupjTg_dvfsLDmW';
 const ENGINE=fs.readFileSync(__dirname+'/engine.js','utf8'),rooms=new Map();
-const SHARED=['ch','spawn','destroy','material','anchor','bubble','force','vel','boom','prompt','touchable','world','uiNew','uiSet'];
+const SHARED=['ch','spawn','destroy','material','anchor','bubble','force','vel','boom','prompt','touchable','world','uiNew','uiSet','shopDef','hasAch'];
+const sales=(game,token)=>api('/rest/v1/game_sales?select=id,key,kind,price&game=eq.'+encodeURIComponent(game),token);
 const tx=(c,m)=>c&&c.ws.readyState===1&&c.ws.send(JSON.stringify(m));
 async function api(path,token,body){const r=await fetch(URL_+path,{method:body?'POST':'GET',headers:{apikey:KEY,authorization:'Bearer '+token,'content-type':'application/json'},body:body&&JSON.stringify(body)});if(!r.ok)throw Error('Supabase recusou ('+r.status+')');return r.json()}
 function createRoom(key){
@@ -22,7 +23,7 @@ function createRoom(key){
 function close(key,room){if(rooms.get(key)!==room)return;rooms.delete(key);clearInterval(room.timer);room.iso.dispose()}
 const web=http.createServer((q,r)=>r.end('Servidor de scripts no ar. Salas: '+rooms.size));
 new WebSocketServer({server:web,maxPayload:2e6}).on('connection',ws=>{
- let room,key,id,joining=false,count=0;const reset=setInterval(()=>count=0,1000);
+ let room,key,id,joining=false,count=0,gid,tok;const load=async()=>{try{const list=await sales(gid,tok);if(rooms.get(key)===room&&room.players.get(id)?.ws===ws)room.send({who:id,purchases:list})}catch(e){}};const reset=setInterval(()=>count=0,1000);
  ws.on('message',async raw=>{if(++count>80)return;
   try{const m=JSON.parse(raw);
    if(m.join&&!joining){joining=true;const{game,server,token,init}=m.join;
@@ -36,8 +37,9 @@ new WebSocketServer({server:web,maxPayload:2e6}).on('connection',ws=>{
     for(const x of room.log)tx(c,x);if(room.state.size)tx(c,{ch:[...room.state.values()]});
     const me={id,name,save:init.save||{},pos:init.pos||{x:0,y:1,z:0},player:init.player||{}};
     if(first)room.send({...init,myId:id,myName:name,join:me,objs:init.objs.map(o=>({...o,scripts:code.get(String(o.id))||[]}))});else room.send({join:me});
-    return}
+    gid=game;tok=token;load();return}
    if(!room||room.players.get(id)?.ws!==ws)return;
+   if(m.bought){if(m.token)tok=m.token;load();return}
    const d={who:id};for(const k of['pos','touch','click','use','btn','key','input'])if(m[k]!==undefined)d[k]=m[k];room.send(d)
   }catch(e){tx({ws},{err:e.message});ws.close()}});
  ws.on('close',()=>{clearInterval(reset);if(!room||room.players.get(id)?.ws!==ws)return;room.players.delete(id);if(!room.players.size)close(key,room);else if(rooms.get(key)===room)room.send({leave:id})})});
