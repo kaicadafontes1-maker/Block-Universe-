@@ -118,6 +118,34 @@ createTimer:(name,sec,f,again)=>{TIM[name]={sec:+sec||1,left:+sec||1,f,again,on:
 formatNumber:v=>(+v||0).toLocaleString('pt-BR',{notation:'compact',maximumFractionDigits:1}),formatTime:s=>{s=Math.max(0,Math.floor(s));const p=n=>String(n).padStart(2,'0');return(s>=3600?Math.floor(s/3600)+':':'')+p(Math.floor(s/60)%60)+':'+p(s%60)},
 isServer:()=>false,isClient:()=>true,getFPS:()=>FPS,getMemoryUsage:()=>MEM,getObjectCount:()=>Object.keys(O).length});
 return G}
+const DEF={ach:{},pass:{},prod:{},rew:{},cat:[]},CB={ach:[],pass:[],prod:[],rew:[]},OWN={},HIST={},APPLIED={};
+const keep=k=>SAVE[k]||(SAVE[k]={}),pid=()=>player.id||'eu',fire=(t,a)=>{for(const[w,f]of CB[t])run(w,f,a)};
+const achInfo=id=>{const d=DEF.ach[id];if(!d)return null;const s=keep('_ach')[id]||{};return{id,name:d.name,desc:d.desc,goal:d.goal,progress:s.p||0,done:!!s.done}};
+const popup=id=>{const d=DEF.ach[id];if(d)post({note:{t:'🏆 '+d.name,s:4}})};
+const unlock=id=>{const d=DEF.ach[id];if(!d)return false;const s=keep('_ach')[id]||(keep('_ach')[id]={});if(s.done)return false;s.done=true;s.p=d.goal;dirty=1;popup(id);fire('ach',achInfo(id));return true};
+const item=(kind,id)=>DEF[kind][id]||null,info=(kind,id)=>{const d=item(kind,id);return d&&{id,name:d.name,price:d.price,category:d.category}};
+const define=(kind,id)=>{const d=DEF[kind][id];post({shopDef:{key:id,kind,name:d.name,price:d.price}})};
+const create=(kind,id,o={})=>{id=String(id).slice(0,40);DEF[kind][id]={...o,name:String(o.name||id).slice(0,40),price:Math.max(0,Math.min(10000,Math.floor(+o.price||0)))};define(kind,id);return id};
+const has=id=>!!OWN[pid()]?.has(id);
+const benefit=id=>{const f=DEF.pass[id]?.benefit;if(f)run('gamepass '+id,f,player)};
+const grant=id=>{const f=DEF.prod[id]?.grant;if(f)run('produto '+id,f,player)};
+const prompt_=(kind,id)=>{if(item(kind,id)&&!(kind=='pass'&&has(id)))post({shopBuy:id})};
+const reward=id=>{const d=DEF.rew[id];if(!d)return false;if(d.money)player.addMoney(d.money);if(d.item)addItem(d.item,1);post({note:{t:'🎁 '+d.name,s:4}});return true};
+function purchases(list){if(!Array.isArray(list))return;HIST[pid()]=list;const own=OWN[pid()]=new Set(list.filter(x=>x.kind=='pass').map(x=>x.key)),done=APPLIED[pid()]||(APPLIED[pid()]=new Set()),got=keep('_got');
+for(const x of list){if(x.kind=='pass'){if(!done.has(x.key)){done.add(x.key);benefit(x.key)}if(!got[x.id]){got[x.id]=1;dirty=1;fire('pass',info('pass',x.key))}}else if(!got[x.id]&&DEF.prod[x.key]){got[x.id]=1;dirty=1;grant(x.key);fire('prod',info('product'==x.kind?'prod':x.kind,x.key))}}}
+function lib3(who,G){const on=t=>f=>CB[t].push([who,f]);Object.assign(G,{
+createAchievement:(id,o={})=>{DEF.ach[id]={name:String(o.name||id),desc:String(o.desc||''),goal:Math.max(1,+o.goal||1)};post({hasAch:1});return id},
+unlockAchievement:unlock,hasAchievement:id=>!!keep('_ach')[id]?.done,getAchievements:()=>Object.keys(DEF.ach).map(achInfo),getAchievementInfo:achInfo,
+setAchievementProgress:(id,v)=>{const d=DEF.ach[id];if(!d)return false;const s=keep('_ach')[id]||(keep('_ach')[id]={});if(s.done)return true;s.p=Math.max(0,Math.min(d.goal,+v||0));dirty=1;if(s.p>=d.goal)unlock(id);return true},
+getAchievementProgress:id=>keep('_ach')[id]?.p||0,resetAchievement:id=>{delete keep('_ach')[id];dirty=1},onAchievementUnlocked:on('ach'),showAchievementPopup:popup,
+createGamepass:(id,o)=>create('pass',id,o),getGamepassInfo:id=>info('pass',id),hasGamepass:has,getGamepasses:()=>Object.keys(DEF.pass).map(id=>info('pass',id)),
+promptGamepassPurchase:id=>prompt_('pass',id),onGamepassPurchased:on('pass'),grantGamepassBenefit:benefit,removeGamepassBenefit:id=>{const f=DEF.pass[id]?.remove;if(f)run('gamepass '+id,f,player)},
+getGamepassPrice:id=>DEF.pass[id]?.price,showGamepassShop:()=>post({shopOpen:Object.keys(DEF.pass)}),
+createProduct:(id,o)=>create('prod',id,o),getProductInfo:id=>info('prod',id),promptProductPurchase:id=>prompt_('prod',id),onProductPurchased:on('prod'),grantProduct:grant,
+getPurchaseHistory:()=>(HIST[pid()]||[]).map(x=>({key:x.key,kind:x.kind,price:x.price})),createShopCategory:name=>{if(!DEF.cat.includes(name))DEF.cat.push(name);return name},
+setProductPrice:(id,v)=>{const d=DEF.prod[id];if(!d)return false;d.price=Math.max(0,Math.min(10000,Math.floor(+v||0)));define('prod',id);return true},
+createReward:(id,o={})=>{DEF.rew[id]={...o,name:String(o.name||id)};return id},setRewardCondition:(id,f)=>{if(DEF.rew[id])DEF.rew[id].condition=f},giveReward:reward,
+hasClaimedReward:id=>!!keep('_rew')[id],claimReward:id=>{const d=DEF.rew[id];if(!d||keep('_rew')[id]||d.condition&&!d.condition(player))return false;keep('_rew')[id]=1;dirty=1;reward(id);fire('rew',{id,name:d.name});return true},onRewardClaimed:on('rew')})}
 const build=d=>props(more(api(d)));
 const api=o=>Object.defineProperties(o,{moveTo:{value:(x,y,z,v=4,done)=>{MOV[o.id]={x,y,z,v,done};delete FOL[o.id]}},stop:{value:()=>{delete MOV[o.id];delete CHASE[o.id];delete PAT[o.id];delete FOL[o.id]}},
 follow:{value:(t=true,v)=>{delete MOV[o.id];delete FOL[o.id];delete CHASE[o.id];if(t===true){FOL[o.id]=1;o.collide=false}else if(t)CHASE[o.id]={t,v}}},destroy:{value:()=>{if(!O[o.id])return;for(const[n,f]of DIE[o.id]||[])run(n,f,o);for(const t of[CHASE,PAT,HOP,KID,DIE])delete t[o.id];for(const t of[O,last,MOV,FOL,USE,ev.touch,ev.click])delete t[o.id];post({destroy:o.id})}},
@@ -152,14 +180,15 @@ onKeyPress:(k,f)=>{const n=String(k).toLowerCase();(KEYS[n]=KEYS[n]||[]).push([w
 playSound:n=>post({play:String(n)}),stopSound:n=>post({stop:String(n)}),playMusic:n=>post({music:String(n)}),showMessage:msg,
 ui:n=>U[n],showGUI:n=>post({gui:{n:n==null?null:String(n),show:true}}),hideGUI:n=>post({gui:{n:n==null?null:String(n),show:false}}),setText:(n,t)=>{if(U[n])U[n].text=String(t)},
 setVisible:(t,v)=>{const x=typeof t=='string'?find(t):t;if(x)x.visible=!!v;else post({gui:{n:String(t),show:!!v}})},
-setGravity:v=>post({world:{grav:+v}}),setTime:v=>post({world:{hour:+v}}),setWeather:v=>post({world:{weather:String(v).toLowerCase()}}),setColor:(x,c)=>c===undefined?me.setColor(x):x.setColor(c),
+                                                          setGravity:v=>post({world:{grav:+v}}),setTime:v=>post({world:{hour:+v}}),setWeather:v=>post({world:{weather:String(v).toLowerCase()}}),setColor:(x,c)=>c===undefined?me.setColor(x):x.setColor(c),
 setMaterial:(x,v)=>v===undefined?me.setMaterial(x):x.setMaterial(v),setAnchored:(x,v)=>v===undefined?me.setAnchored(x):x.setAnchored(v),setCollision:(x,v)=>v===undefined?me.setCollision(x):x.setCollision(v),applyForce:(x,y,z)=>me.applyForce(x,y,z),
 wait:(sec,f)=>f?timer(+sec||.03,f,true):new Promise(done=>timer(+sec||.03,done,true)),every:(sec,f)=>timer(Math.max(.03,+sec||1),near_(f)),loop:(f,sec)=>timer(Math.max(.03,+sec||.03),near_(f)),repeat:(n,f)=>{for(let i=0;i<Math.min(1000,n);i++)f(i)},
 random:(a=1,b)=>b===undefined?(Number.isInteger(a)&&a>1?1+Math.floor(Math.random()*a):Math.random()*a):Number.isInteger(a)&&Number.isInteger(b)?a+Math.floor(Math.random()*(b-a+1)):a+Math.random()*(b-a),
-print:(...a)=>{if(n++<200)post({log:a.join(' ')})},getValue:k=>VAL[k],setValue:(k,v)=>{VAL[k]=v},save:(k,v)=>{SAVE[k]=v;dirty=1},load:k=>SAVE[k]};Object.assign(G,lib(me,who));lib2(me,who,G);
+print:(...a)=>{if(n++<200)post({log:a.join(' ')})},getValue:k=>VAL[k],setValue:(k,v)=>{VAL[k]=v},save:(k,v)=>{SAVE[k]=v;dirty=1},load:k=>SAVE[k]};Object.assign(G,lib(me,who));lib2(me,who,G);lib3(who,G);
 try{new AF(...Object.keys(G),'{'+sc.code+'\n}')(...Object.values(G)).catch(e=>post({err:who+': '+e.message}))}catch(e){post({err:who+': '+e.message})}}
 player.addScore=v=>{player.score+=+v||1;post({score:player.score})};for(const o of Object.values(O))HOME[o.id]=P3(o);for(const[n3,f]of ev.spawn||[])run(n3,f,player);
 for(const[n2,f]of ev.start)run(n2,f)}
+if(m.purchases)purchases(m.purchases);if(m.btn=='__achs')post({achList:Object.keys(DEF.ach).map(achInfo)});if(m.objs)post({shopReady:1});
 if(m.input&&U[m.input[0]]===undefined)U[m.input[0]]={name:m.input[0]};if(m.input){U[m.input[0]].text=m.input[1];for(const[n,f]of ev.btn['txt:'+m.input[0]]||[])run(n,f,m.input[1])}
 if(m.key)for(const[n,f]of KEYS[m.key]||[])run(n,f,m.key);
 if(m.dt){extraTick(m);FPS=m.fps||60;MEM=m.mem||0;if(player.invulnerable>0)player.invulnerable-=m.dt;animTick(m.dt);for(const[n,f]of ev.update)run(n,f,m.dt);
