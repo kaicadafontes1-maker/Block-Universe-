@@ -146,20 +146,50 @@ getPurchaseHistory:()=>(HIST[pid()]||[]).map(x=>({key:x.key,kind:x.kind,price:x.
 setProductPrice:(id,v)=>{const d=DEF.prod[id];if(!d)return false;d.price=Math.max(0,Math.min(10000,Math.floor(+v||0)));define('prod',id);return true},
 createReward:(id,o={})=>{DEF.rew[id]={...o,name:String(o.name||id)};return id},setRewardCondition:(id,f)=>{if(DEF.rew[id])DEF.rew[id].condition=f},giveReward:reward,
 hasClaimedReward:id=>!!keep('_rew')[id],claimReward:id=>{const d=DEF.rew[id];if(!d||keep('_rew')[id]||d.condition&&!d.condition(player))return false;keep('_rew')[id]=1;dirty=1;reward(id);fire('rew',{id,name:d.name});return true},onRewardClaimed:on('rew')})}
+const INP={},MAPS={cur:null},CUT={},PERM={},VEH={},COL=[],EMIT={};CB.data=[];CB.saved=[];CB.ready=[];CB.map=[];CB.in0=[];CB.in1=[];CB.venter=[];CB.vexit=[];
+const inp=()=>INP[pid()]||(INP[pid()]={keys:{},mouse:{x:0,y:0}}),K=k=>String(k).toLowerCase();
+const onInput=m=>{if(m.inb){const k=K(m.inb.k),i=inp();if(!!i.keys[k]===!!m.inb.down)return;i.keys[k]=!!m.inb.down;fire(m.inb.down?'in0':'in1',k)}if(m.mouse)inp().mouse={x:+m.mouse.x||0,y:+m.mouse.y||0}};
+const hits=(a,b)=>{const p=AABB(a),q=AABB(b);return[0,1,2].every(i=>p[i][0]<=q[i][1]+.1&&p[i][1]>=q[i][0]-.1)};
+const touching=o=>Object.values(O).filter(x=>x!==o&&x.visible!==false&&hits(o,x));
+const rayAll=(from,dir,max=50)=>{const s=Array.isArray(from)?from:[from.x,from.y,from.z],d=Array.isArray(dir)?dir:[dir.x,dir.y,dir.z],n=Math.hypot(...d)||1;return Object.values(O).map(o=>{if(o===from||o.visible===false)return;let a=0,b=max;const q=AABB(o);for(let i=0;i<3;i++){const v=d[i]/n;if(!v){if(s[i]<q[i][0]||s[i]>q[i][1])return}else{let t=(q[i][0]-s[i])/v,u=(q[i][1]-s[i])/v;if(t>u)[t,u]=[u,t];a=Math.max(a,t);b=Math.min(b,u);if(a>b)return}}return{object:o,distance:a}}).filter(Boolean).sort((a,b)=>a.distance-b.distance)};
+const mapShow=(name,on)=>{for(const o of Object.values(O))if(String(o.name).startsWith(name+'_')){o.visible=on;o.collide=on}};
+function lib4(me,who,G){const on=t=>f=>CB[t].push([who,f]);
+const store=name=>{const k='ds_'+name;return{name,get:(key,def)=>keep(k)[key]??def,set:(key,v)=>{keep(k)[key]=v;dirty=1;return v},update:(key,f)=>{const v=f(keep(k)[key]);keep(k)[key]=v;dirty=1;return v},remove:key=>{delete keep(k)[key];dirty=1}}};
+const prop=(o,k,v)=>{(o.ph||(o.ph={}))[k]=+v;post({phys:{id:o.id,k,v:+v}})};
+const emit=(id,n=10)=>{const e=EMIT[id];if(e)post({fx:{id:e.obj.id,color:e.color,n:Math.min(60,n)}})};
+const stopCut=()=>{CUT['t'+pid()]=(CUT['t'+pid()]||0)+1;post({camx:null})};
+const leave=(v,p=player)=>{const s=VEH[v.id];if(!s||s.driver!==p.id)return;s.driver=null;p.setWalkSpeed?.(s.old);fire('vexit',v)};
+const enter=(v,p=player)=>{const s=VEH[v.id];if(!s||s.driver)return false;s.driver=p.id||pid();s.old=player.speed||8;v.collide=false;player.setWalkSpeed(s.speed);fire('venter',v);return true};
+Object.assign(G,{createDataStore:store,getDataStore:store,updateData:(n,key,f)=>store(n).update(key,f),onDataLoaded:on('data'),onDataSaved:on('saved'),setAutoSave:sec=>G.every(Math.max(5,+sec||30),()=>{dirty=1;flushSave()}),
+getInput:()=>({...inp(),keys:Object.keys(inp().keys).filter(k=>inp().keys[k])}),isKeyDown:k=>!!inp().keys[K(k)],isKeyUp:k=>!inp().keys[K(k)],getMousePosition:()=>inp().mouse,setMouseVisible:v=>post({mouseVis:!!v}),onInputBegan:on('in0'),onInputEnded:on('in1'),vibrateController:(ms=200)=>post({vibrate:Math.min(2000,+ms||200)}),
+                 loadMap:n=>{mapShow(n,true);MAPS.cur=n;fire('map',n)},unloadMap:n=>{mapShow(n||MAPS.cur,false);if(!n||n===MAPS.cur)MAPS.cur=null},getCurrentMap:()=>MAPS.cur,changeMap:n=>{if(MAPS.cur)mapShow(MAPS.cur,false);mapShow(n,true);MAPS.cur=n;fire('map',n)},onMapLoaded:on('map'),
+loadAsset:n=>{CUT['a'+n]=1;return n},unloadAsset:n=>{delete CUT['a'+n];G.stopSound?.(n)},preloadAssets:(l,done)=>{for(const n of l||[])CUT['a'+n]=1;done?.()},
+createVehicle:(obj=me,o={})=>{VEH[obj.id]={speed:+o.speed||20,driver:null,old:8,y:obj.y};obj.prompt('Dirigir / Sair',()=>VEH[obj.id].driver===pid()?leave(obj):enter(obj));G.every(.066,()=>{const d=VEH[obj.id].driver;if(!d)return;const q=d===pid()?pos:typeof CTX!='undefined'?CTX[d]?.pos:null;if(!q){VEH[obj.id].driver=null;return}obj.x=q.x;obj.z=q.z;obj.y=q.y+.3});return obj},
+enterVehicle:enter,exitVehicle:leave,setVehicleSpeed:(v,n)=>{const s=VEH[v.id];if(!s)return;s.speed=Math.max(1,Math.min(60,+n||20));if(s.driver===pid())player.setWalkSpeed(s.speed)},getVehicleSpeed:v=>VEH[v.id]?.speed||0,setVehicleDriver:(v,p)=>p?enter(v,p):leave(v),onVehicleEntered:on('venter'),onVehicleExited:on('vexit'),
+setMass:(o,v)=>prop(o,'mass',Math.max(.1,v)),getMass:o=>o.ph?.mass??1,setFriction:(o,v)=>prop(o,'friction',v),setBounciness:(o,v)=>prop(o,'bounce',Math.max(0,Math.min(1.5,v))),raycastAll:rayAll,getTouchingParts:(o=me)=>touching(o),
+onCollisionEnter:(f,o=me)=>{const c={o,set:new Set(),a:f,b:null};COL.push(c);G.every(.1,()=>colTick(c,who))},onCollisionExit:(f,o=me)=>{const c={o,set:new Set(),a:null,b:f};COL.push(c);G.every(.1,()=>colTick(c,who))},
+getWorkspace:()=>({find:G.find,spawn:G.spawn,getParts:()=>Object.values(O),raycast:rayAll}),getPlayersService:()=>({getPlayers:G.getPlayers,getClosestPlayer:G.getClosestPlayer,onPlayerJoin:G.onPlayerJoin,onPlayerLeave:G.onPlayerLeave}),getPhysicsService:()=>({setMass:G.setMass,setGravity:G.setGravity,raycastAll:rayAll,getTouchingParts:touching}),getAudioService:()=>({play:G.playSound,stop:G.stopSound,music:G.playMusic}),getLightingService:()=>({setTime:G.setTime,setWeather:G.setWeather}),getStorageService:()=>({save:G.saveData,load:G.loadData,getDataStore:store}),getNetworkService:()=>({send:G.sendMessage,broadcast:G.broadcast,onMessage:G.onMessage}),
+createCutscene:(n,steps)=>{CUT['c'+n]=steps;return n},playCutscene:n=>{const steps=CUT['c'+n];if(!steps)return false;stopCut();const t=CUT['t'+pid()];let i=0;const next=()=>{if(CUT['t'+pid()]!==t)return;const s=steps[i++];if(!s)return post({camx:null});post({camx:{pos:s.pos,look:s.look,rot:s.rot}});G.wait(s.time||2,next)};next();return true},skipCutscene:stopCut,
+setCameraPosition:(x,y,z)=>post({camx:{pos:[+x,+y,+z]}}),setCameraRotation:(x,y,z)=>post({camx:{rot:[+x,+y,+z]}}),
+createParticleEmitter:(obj=me,o={})=>{const id='e'+Object.keys(EMIT).length;EMIT[id]={obj,color:o.color||'#ffd32a',rate:+o.rate||0,acc:0};G.every(.25,()=>{const e=EMIT[id];e.acc+=e.rate/4;const n=Math.floor(e.acc);if(n){e.acc-=n;emit(id,n)}});return id},setParticleRate:(id,r)=>{if(EMIT[id])EMIT[id].rate=Math.max(0,Math.min(100,+r||0))},emitParticles:emit,
+validateRequest:(v,r={})=>(!r.type||typeof v===r.type)&&(typeof v!='number'||Number.isFinite(v)&&v>=(r.min??-Infinity)&&v<=(r.max??Infinity))&&(typeof v!='string'||v.length<=(r.maxLength??200)),
+setPermission:(n,v=true,p=player)=>{PERM[(p.id||pid())+':'+n]=!!v},checkPermission:(n,p=player)=>!!PERM[(p.id||pid())+':'+n],getServerTime:()=>Date.now(),onServerReady:on('ready'),getGameVersion:()=>META.version,getServerRegion:()=>META.region})}
+const META={version:1,region:'local'};
+const colTick=(c,who)=>{const now=new Set(touching(c.o));if(c.a)for(const x of now)if(!c.set.has(x))run(who,c.a,x);if(c.b)for(const x of c.set)if(!now.has(x))run(who,c.b,x);c.set=now};
 const build=d=>props(more(api(d)));
 const api=o=>Object.defineProperties(o,{moveTo:{value:(x,y,z,v=4,done)=>{MOV[o.id]={x,y,z,v,done};delete FOL[o.id]}},stop:{value:()=>{delete MOV[o.id];delete CHASE[o.id];delete PAT[o.id];delete FOL[o.id]}},
 follow:{value:(t=true,v)=>{delete MOV[o.id];delete FOL[o.id];delete CHASE[o.id];if(t===true){FOL[o.id]=1;o.collide=false}else if(t)CHASE[o.id]={t,v}}},destroy:{value:()=>{if(!O[o.id])return;for(const[n,f]of DIE[o.id]||[])run(n,f,o);for(const t of[CHASE,PAT,HOP,KID,DIE])delete t[o.id];for(const t of[O,last,MOV,FOL,USE,ev.touch,ev.click])delete t[o.id];post({destroy:o.id})}},
 onTouch:{value:f=>{(ev.touch[o.id]=ev.touch[o.id]||[]).push([o.name,f]);post({touchable:o.id})}},onClick:{value:f=>{(ev.click[o.id]=ev.click[o.id]||[]).push([o.name,f])}},
 prompt:{value:(text,f,hold)=>{if(text==null)delete USE[o.id];else USE[o.id]=[o.name,f];post({prompt:{id:o.id,text,hold}})}}});
 const spawn=(name,x,y,z)=>{let t=TPL_[name];const type=name==='Part'?'Block':name,fresh=!t&&types[type];if(fresh)t={type,name,color:types[type],ry:0,collide:true,transparency:0};if(!t)throw Error('Não achei o modelo '+name);if(Object.keys(O).length>400)throw Error('Objetos demais');const o=build({...t,id:'c'+(++num),visible:true});o.x=+x||0;o.y=+y||0;o.z=+z||0;O[o.id]=o;post({spawn:{id:o.id,from:t.id,type:fresh?type:null}});return o};
-const flushSave=()=>{if(dirty){dirty=0;post({save:SAVE})}};
+const flushSave=()=>{if(dirty){dirty=0;post({save:SAVE});for(const[w,f]of CB.saved)run(w,f)}};
 const CTX={};let cur=null;const PK=['health','maxHealth','money','score','invulnerable','team','id','name','speed','jump'];
 const emit=()=>{const c=CTX[cur];if(!c)return;flushSave();const j=JSON.stringify(player);if(j!=c.pl){c.pl=j;post({player:JSON.parse(j)})}};
 function use(id){if(id===cur||!CTX[id])return;const old=CTX[cur];if(old){emit();for(const k of PK)old.p[k]=player[k];Object.assign(old.pos,pos);old.save=SAVE}
 cur=id;const c=CTX[id];Object.assign(player,c.p);Object.assign(pos,c.pos);SAVE=c.save;TEAM=c.p.team||null;PEERS=Object.keys(CTX).filter(k=>k!==id).map(k=>({id:k,name:CTX[k].p.name,...CTX[k].pos}));post({ctx:id})}
 const near=o=>{let best,d=Infinity;for(const k in CTX){const q=k===cur?pos:CTX[k].pos,v=Math.hypot(q.x-o.x,q.z-o.z);if(v<d){d=v;best=k}}if(best)use(best)};
 function join(j){const save=j.save||{};CTX[j.id]={p:{health:100,maxHealth:100,money:+save._money||0,score:0,invulnerable:0,team:null,id:j.id,name:j.name,speed:j.player.speed,jump:j.player.jump},pos:{...j.pos},save}}
-onmessage=({data:m})=>{if(m.join&&!m.objs){join(m.join);use(m.join.id);for(const[n,f]of ev.spawn||[])run(n,f,player);for(const[n,f]of JOIN)run(n,f,player);emit();return}
+onmessage=({data:m})=>{if(m.join&&!m.objs){join(m.join);use(m.join.id);for(const[n,f]of ev.spawn||[])run(n,f,player);for(const[n,f]of JOIN)run(n,f,player);fire('data');emit();return}
 if(m.leave){if(cur===m.leave)cur=null;delete CTX[m.leave];const k=Object.keys(CTX)[0];if(k){use(k);for(const[n,f]of LEFT)run(n,f,{id:m.leave})}return}
 if(m.who){use(m.who);if(m.pos)Object.assign(CTX[m.who].pos,m.pos)}
 if(m.pos)Object.assign(pos,m.pos);if(m.objs){Object.assign(player,m.player);for(const c of['kill','win','addScore','checkpoint','launch'])player[c]=v=>post({cmd:c,v});pl=JSON.stringify(player);for(const e of m.ui){U[e.name]={name:e.name,text:e.text,value:e.value};ul[e.name]=JSON.stringify(U[e.name])}for(const o of m.objs){O[o.id]=build({...o});delete O[o.id].scripts;TPL_[o.name]={...O[o.id]};last[o.id]=JSON.stringify(O[o.id])}SAVE=m.save||{};player.money=+SAVE._money||0;const money=v=>{player.money=Math.max(0,player.money+v);SAVE._money=player.money;dirty=1};player.addMoney=v=>money(+v||0);player.spend=v=>{v=Math.abs(+v||0);if(player.money<v)return false;money(-v);return true};Object.defineProperty(player,'position',{value:pos});let n=0;
@@ -167,7 +197,7 @@ types=m.types||{};DIM=m.dims||{};player.health=100;player.id=m.myId;player.name=
 player.maxHealth=100;player.invulnerable=0;player.score=0;const die=()=>{if(player.invulnerable>0)return;post({cmd:'kill'});player.health=player.maxHealth;for(const[n,f]of ev.death||[])run(n,f,player);for(const[n,f]of ev.spawn||[])run(n,f,player)};
 Object.assign(player,{isA:t=>t=='Player',getPosition:()=>P3(pos),setPosition:(x,y,z)=>post({tp:V(x,y,z)}),respawn:()=>post({cmd:'respawn'}),playAnimation:n=>post({anim:String(n)}),setAnimation:n=>post({anim:String(n)}),attack:(t,d)=>attack(player,t,d),
 kill:die,isPlayer:()=>true,damage:v=>hurt(+v||0),heal:v=>hurt(-(+v||0)),setHealth:v=>hurt(player.health-(+v||0)),kick:t=>post({kick:String(t||'Você foi removido da partida')}),
-setWalkSpeed:v=>{player.speed=+v},setJumpPower:v=>{player.jump=+v},teleport:(x,y,z)=>post({tp:[+x||0,+y||0,+z||0]}),applyForce:(x,y)=>post({cmd:'launch',v:+y||12})});
+                      setWalkSpeed:v=>{player.speed=+v},setJumpPower:v=>{player.jump=+v},teleport:(x,y,z)=>post({tp:[+x||0,+y||0,+z||0]}),applyForce:(x,y)=>post({cmd:'launch',v:+y||12})});
 const AF=Object.getPrototypeOf(async()=>{}).constructor,find=name=>Object.values(O).find(x=>x.name==name)||null;
 const timer=(sec,f,once)=>TIMERS.push({t:sec,sec,f,once,who:cur});
 join(m.join);cur=m.join.id;CTX[cur].save=SAVE;
@@ -180,15 +210,15 @@ onKeyPress:(k,f)=>{const n=String(k).toLowerCase();(KEYS[n]=KEYS[n]||[]).push([w
 playSound:n=>post({play:String(n)}),stopSound:n=>post({stop:String(n)}),playMusic:n=>post({music:String(n)}),showMessage:msg,
 ui:n=>U[n],showGUI:n=>post({gui:{n:n==null?null:String(n),show:true}}),hideGUI:n=>post({gui:{n:n==null?null:String(n),show:false}}),setText:(n,t)=>{if(U[n])U[n].text=String(t)},
 setVisible:(t,v)=>{const x=typeof t=='string'?find(t):t;if(x)x.visible=!!v;else post({gui:{n:String(t),show:!!v}})},
-                                                          setGravity:v=>post({world:{grav:+v}}),setTime:v=>post({world:{hour:+v}}),setWeather:v=>post({world:{weather:String(v).toLowerCase()}}),setColor:(x,c)=>c===undefined?me.setColor(x):x.setColor(c),
+setGravity:v=>post({world:{grav:+v}}),setTime:v=>post({world:{hour:+v}}),setWeather:v=>post({world:{weather:String(v).toLowerCase()}}),setColor:(x,c)=>c===undefined?me.setColor(x):x.setColor(c),
 setMaterial:(x,v)=>v===undefined?me.setMaterial(x):x.setMaterial(v),setAnchored:(x,v)=>v===undefined?me.setAnchored(x):x.setAnchored(v),setCollision:(x,v)=>v===undefined?me.setCollision(x):x.setCollision(v),applyForce:(x,y,z)=>me.applyForce(x,y,z),
 wait:(sec,f)=>f?timer(+sec||.03,f,true):new Promise(done=>timer(+sec||.03,done,true)),every:(sec,f)=>timer(Math.max(.03,+sec||1),near_(f)),loop:(f,sec)=>timer(Math.max(.03,+sec||.03),near_(f)),repeat:(n,f)=>{for(let i=0;i<Math.min(1000,n);i++)f(i)},
 random:(a=1,b)=>b===undefined?(Number.isInteger(a)&&a>1?1+Math.floor(Math.random()*a):Math.random()*a):Number.isInteger(a)&&Number.isInteger(b)?a+Math.floor(Math.random()*(b-a+1)):a+Math.random()*(b-a),
-print:(...a)=>{if(n++<200)post({log:a.join(' ')})},getValue:k=>VAL[k],setValue:(k,v)=>{VAL[k]=v},save:(k,v)=>{SAVE[k]=v;dirty=1},load:k=>SAVE[k]};Object.assign(G,lib(me,who));lib2(me,who,G);lib3(who,G);
+print:(...a)=>{if(n++<200)post({log:a.join(' ')})},getValue:k=>VAL[k],setValue:(k,v)=>{VAL[k]=v},save:(k,v)=>{SAVE[k]=v;dirty=1},load:k=>SAVE[k]};Object.assign(G,lib(me,who));lib2(me,who,G);lib3(who,G);lib4(me,who,G);
 try{new AF(...Object.keys(G),'{'+sc.code+'\n}')(...Object.values(G)).catch(e=>post({err:who+': '+e.message}))}catch(e){post({err:who+': '+e.message})}}
 player.addScore=v=>{player.score+=+v||1;post({score:player.score})};for(const o of Object.values(O))HOME[o.id]=P3(o);for(const[n3,f]of ev.spawn||[])run(n3,f,player);
 for(const[n2,f]of ev.start)run(n2,f)}
-if(m.purchases)purchases(m.purchases);if(m.btn=='__achs')post({achList:Object.keys(DEF.ach).map(achInfo)});if(m.objs)post({shopReady:1});
+if(m.purchases)purchases(m.purchases);if(m.btn=='__achs')post({achList:Object.keys(DEF.ach).map(achInfo)});if(m.objs){if(m.meta)Object.assign(META,m.meta);post({shopReady:1});fire('data');fire('ready')}onInput(m);
 if(m.input&&U[m.input[0]]===undefined)U[m.input[0]]={name:m.input[0]};if(m.input){U[m.input[0]].text=m.input[1];for(const[n,f]of ev.btn['txt:'+m.input[0]]||[])run(n,f,m.input[1])}
 if(m.key)for(const[n,f]of KEYS[m.key]||[])run(n,f,m.key);
 if(m.dt){extraTick(m);FPS=m.fps||60;MEM=m.mem||0;if(player.invulnerable>0)player.invulnerable-=m.dt;animTick(m.dt);for(const[n,f]of ev.update)run(n,f,m.dt);
